@@ -1,2 +1,4 @@
-PyJWT[crypto]==2.15.1
-cryptography==51.0.1
+# Deprecated compatibility pointer.
+# Canonical direct dependencies are declared in pyproject.toml.
+# All transitive dependencies and package hashes are pinned in uv.lock.
+# Use: uv sync --frozen --python 3.14
