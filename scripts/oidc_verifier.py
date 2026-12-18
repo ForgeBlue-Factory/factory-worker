@@ -334,20 +334,20 @@ class GitHubOIDCVerifier:
             with tempfile.TemporaryDirectory(prefix="forgeblue-oidc-") as directory:
                 root = Path(directory)
                 key_path = root / "github-oidc-public.pem"
-                data_path = root / "jwt-signing-input.bin"
                 signature_path = root / "jwt-signature.bin"
                 key_path.write_text(pem, encoding="ascii")
-                data_path.write_bytes(signing_input)
                 signature_path.write_bytes(signature)
                 os.chmod(key_path, 0o600)
-                os.chmod(data_path, 0o600)
                 os.chmod(signature_path, 0o600)
+                # With no input filename, openssl dgst reads the signing input
+                # from stdin. Keep header.payload in memory rather than writing
+                # a reconstructable JWT component to the temporary directory.
                 completed = subprocess.run(
                     [
                         openssl, "dgst", "-sha256", "-verify", str(key_path),
-                        "-signature", str(signature_path), str(data_path),
+                        "-signature", str(signature_path),
                     ],
-                    stdin=subprocess.DEVNULL,
+                    input=signing_input,
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
                     timeout=OPENSSL_VERIFY_TIMEOUT_SECONDS,
