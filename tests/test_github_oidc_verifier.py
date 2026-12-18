@@ -11,6 +11,7 @@ import subprocess
 import threading
 import time
 import unittest
+from unittest import mock
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -201,6 +202,37 @@ class GitHubOIDCVerifierTests(unittest.TestCase):
             signing_key,
             algorithm=algorithm,
             headers=token_headers,
+        )
+
+    def test_signing_input_is_sent_via_stdin_and_never_written_to_disk(self) -> None:
+        signing_input = b"synthetic.jwt-signing-input"
+        signature = b"synthetic-signature-bytes"
+        observed: dict[str, Any] = {}
+
+        def fake_run(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+            key_path = Path(command[command.index("-verify") + 1])
+            observed["command"] = command
+            observed["input"] = kwargs.get("input")
+            observed["explicit_stdin"] = "stdin" in kwargs
+            observed["files"] = {
+                path.name: path.read_bytes()
+                for path in key_path.parent.iterdir()
+            }
+            return subprocess.CompletedProcess(command, 0)
+
+        with mock.patch("oidc_verifier.subprocess.run", side_effect=fake_run):
+            self.verifier._verify_rs256(signing_input, signature, self.jwk_one)
+
+        self.assertEqual(observed["input"], signing_input)
+        self.assertFalse(observed["explicit_stdin"])
+        self.assertEqual(
+            set(observed["files"]),
+            {"github-oidc-public.pem", "jwt-signature.bin"},
+        )
+        self.assertEqual(observed["files"]["jwt-signature.bin"], signature)
+        self.assertNotIn(signing_input, observed["files"].values())
+        self.assertFalse(
+            any("jwt-signing-input.bin" in argument for argument in observed["command"])
         )
 
     def test_valid_rs256_token_returns_verified_claims(self) -> None:
