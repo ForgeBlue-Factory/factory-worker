@@ -18,13 +18,17 @@ from typing import Any
 import jwt
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
-from jwt import PyJWKClient
 
 from oidc_verifier import (
     DISCOVERY_URL,
     EXPECTED_AUDIENCE,
     EXPECTED_ISSUER,
     JWKS_URL,
+    MAX_JWKS_KEYS,
+    JWKS_CACHE_SECONDS,
+    JWKS_FETCH_TIMEOUT_SECONDS,
+    UNKNOWN_KID_COOLDOWN_SECONDS,
+    MAX_JWKS_BYTES,
     GitHubOIDCVerifier,
     OIDCVerificationError,
     fetch_json_no_redirect,
@@ -137,28 +141,6 @@ class JWKSServer:
         self.thread.join(timeout=2)
 
 
-class LocalPyJWKClient(PyJWKClient):
-    """Use PyJWT's real JWK parsing/cache, but fetch only from loopback."""
-
-    def __init__(self, server: JWKSServer) -> None:
-        self.local_server = server
-        super().__init__(
-            JWKS_URL,
-            cache_keys=False,
-            cache_jwk_set=True,
-            lifespan=300,
-            timeout=3,
-            max_cached_keys=16,
-            cooldown_duration=30,
-        )
-
-    def fetch_data(self) -> dict[str, Any]:
-        with urllib.request.urlopen(self.local_server.url, timeout=3) as response:
-            payload = json.load(response)
-        self._last_successful_fetch = time.monotonic()
-        return payload
-
-
 class GitHubOIDCVerifierTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -172,7 +154,9 @@ class GitHubOIDCVerifierTests(unittest.TestCase):
     def setUp(self) -> None:
         self.jwks = JWKSServer()
         self.jwks.set_keys(self.jwk_one)
-        self.client = LocalPyJWKClient(self.jwks)
+        self.jwks_fetcher = lambda url: fetch_json_no_redirect(
+            self.jwks.url, max_bytes=MAX_JWKS_BYTES, timeout=3
+        )
         self.discovery = {
             "issuer": EXPECTED_ISSUER,
             "jwks_uri": JWKS_URL,
@@ -187,7 +171,7 @@ class GitHubOIDCVerifierTests(unittest.TestCase):
         }
         self.verifier = GitHubOIDCVerifier(
             discovery_fetcher=lambda url: dict(self.discovery),
-            jwks_client=self.client,
+            jwks_fetcher=self.jwks_fetcher,
         )
 
     def tearDown(self) -> None:
@@ -351,10 +335,10 @@ class GitHubOIDCVerifierTests(unittest.TestCase):
 
     def test_jwks_cache_and_refresh_limits_are_explicit(self) -> None:
         self.verifier.verify(self.token())
-        self.assertEqual(self.client.timeout, 3)
-        self.assertEqual(self.client.cooldown_duration, 30)
-        self.assertEqual(self.client.jwk_set_cache.lifespan, 300)
-        self.assertFalse(hasattr(self.client.get_signing_key, "cache_info"))
+        self.assertEqual(JWKS_FETCH_TIMEOUT_SECONDS, 3)
+        self.assertEqual(UNKNOWN_KID_COOLDOWN_SECONDS, 30)
+        self.assertEqual(JWKS_CACHE_SECONDS, 300)
+        self.assertLessEqual(MAX_JWKS_KEYS, 16)
 
     def test_jwks_cache_avoids_second_fetch(self) -> None:
         self.verifier.verify(self.token())
@@ -372,7 +356,7 @@ class GitHubOIDCVerifierTests(unittest.TestCase):
     def test_rotated_key_can_be_used_after_unknown_kid_refresh_cooldown(self) -> None:
         self.verifier.verify(self.token())
         self.jwks.set_keys(self.jwk_one, self.jwk_two)
-        self.client._last_successful_fetch = time.monotonic() - 31
+        self.verifier._last_successful_fetch = time.monotonic() - 31
         token = self.token(key=self.key_two, kid="key-two")
         self.verifier.verify(token)
         self.assertGreaterEqual(self.jwks.requests, 2)
@@ -389,7 +373,7 @@ class GitHubOIDCVerifierTests(unittest.TestCase):
 
         verifier = GitHubOIDCVerifier(
             discovery_fetcher=fetcher,
-            jwks_client=self.client,
+            jwks_fetcher=self.jwks_fetcher,
         )
         barrier = threading.Barrier(8)
         errors: list[Exception] = []
@@ -421,7 +405,7 @@ class GitHubOIDCVerifierTests(unittest.TestCase):
             fetch_count[0] += 1
             return dict(self.discovery)
 
-        verifier = GitHubOIDCVerifier(discovery_fetcher=fetcher, jwks_client=self.client)
+        verifier = GitHubOIDCVerifier(discovery_fetcher=fetcher, jwks_fetcher=self.jwks_fetcher)
         verifier.verify(self.token())
         verifier.verify(self.token(payload=claims({"jti": "next"})))
         self.assertEqual(fetch_count[0], 1)
