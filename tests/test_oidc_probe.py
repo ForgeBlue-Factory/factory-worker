@@ -337,7 +337,7 @@ class OIDCProbeTests(unittest.TestCase):
         self.assertNotIn("transport-secret", serialized)
         self.assertNotIn("synthetic-runtime-bearer-secret", serialized)
 
-    def test_accepts_exact_private_probe_claims_and_immutable_subject(self) -> None:
+    def test_accepts_exact_worker_claims_and_immutable_subject(self) -> None:
         self.assertEqual(validate_probe_claims(valid_claims()), "immutable")
 
     def test_accepts_runtime_bearer_above_legacy_4k_limit(self) -> None:
