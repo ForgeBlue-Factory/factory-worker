@@ -1,0 +1,4 @@
+# Deprecated compatibility pointer.
+# Canonical direct dependencies are declared in pyproject.toml.
+# All transitive dependencies and package hashes are pinned in uv.lock.
+# Use: uv sync --frozen --python 3.14

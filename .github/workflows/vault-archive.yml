@@ -1,0 +1,94 @@
+name: Worker Vault OIDC Identity Smoke Test
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - .github/workflows/vault-archive.yml
+      - scripts/oidc_probe.py
+      - scripts/oidc_verifier.py
+      - tests/test_oidc_probe.py
+      - tests/test_github_oidc_verifier.py
+      - pyproject.toml
+      - uv.lock
+  push:
+    branches:
+      - main
+      - feat/worker-oidc-smoke
+    paths:
+      - .github/workflows/vault-archive.yml
+      - scripts/oidc_probe.py
+      - scripts/oidc_verifier.py
+      - tests/test_oidc_probe.py
+      - tests/test_github_oidc_verifier.py
+      - pyproject.toml
+      - uv.lock
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  offline-security-tests:
+    name: Offline OIDC security tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout Worker source
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Set up locked uv and Python
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.17"
+          python-version: "3.14"
+          enable-cache: false
+
+      - name: Check dependency lockfile and install exact dependencies
+        run: |
+          uv lock --check
+          uv sync --frozen --python 3.14
+
+      - name: Run offline OIDC security tests
+        run: uv run --frozen --python 3.14 python -m unittest discover -s tests -v
+
+      - name: Compile Python sources
+        run: uv run --frozen --python 3.14 python -m compileall -q scripts tests
+
+      - name: Verify dependency-free Python 3.12 runtime
+        run: python3.12 -S -c "import sys; sys.path.insert(0, 'scripts'); import oidc_verifier, oidc_probe"
+
+  verify-worker-oidc:
+    name: Verify Worker OIDC identity without archive access
+    needs: offline-security-tests
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout Worker source
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      # Use runner-provided runtimes only. No package install or build hook
+      # may execute in a job that can request the GitHub OIDC token.
+      - name: Confirm dependency-free verification runtime
+        run: |
+          python3.12 --version
+          test -f /usr/bin/openssl && test -x /usr/bin/openssl
+          /usr/bin/openssl version
+
+      - name: Request and verify Worker OIDC identity
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+          PYTHONUNBUFFERED: "1"
+        run: python3.12 scripts/oidc_probe.py
