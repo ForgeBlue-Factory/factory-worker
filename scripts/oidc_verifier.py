@@ -120,14 +120,21 @@ def _rsa_jwk_to_pem(jwk: dict[str, Any]) -> tuple[str, int]:
         raise OIDCVerificationError("jwks_key_type")
     if jwk.get("alg", "RS256") != "RS256":
         raise OIDCVerificationError("jwks_key_algorithm")
+    private_parameters = {"d", "p", "q", "dp", "dq", "qi", "oth"}
+    if private_parameters.intersection(jwk):
+        raise OIDCVerificationError("jwks_private_parameters")
     key_ops = jwk.get("key_ops")
-    if key_ops is not None and (
-        not isinstance(key_ops, list) or "verify" not in key_ops
-    ):
+    if key_ops is not None and key_ops != ["verify"]:
         raise OIDCVerificationError("jwks_key_operations")
 
     modulus_bytes = _decode_base64url(jwk.get("n"), "jwks_modulus")
     exponent_bytes = _decode_base64url(jwk.get("e"), "jwks_exponent")
+    # JWA Base64urlUInt values use the minimum number of octets; leading
+    # zero octets are non-canonical and are rejected rather than normalized.
+    if modulus_bytes[0] == 0:
+        raise OIDCVerificationError("jwks_modulus_encoding")
+    if exponent_bytes[0] == 0:
+        raise OIDCVerificationError("jwks_exponent_encoding")
     modulus = int.from_bytes(modulus_bytes, "big")
     exponent = int.from_bytes(exponent_bytes, "big")
     modulus_bits = modulus.bit_length()
@@ -432,7 +439,7 @@ class GitHubOIDCVerifier:
         iat = numeric_date("iat")
         nbf = numeric_date("nbf")
         if (
-            exp <= now or nbf > now or iat > now + 60 or iat < 0
+            exp <= now or iat > exp or nbf > now or iat > now + 60 or iat < 0
             or exp - iat > 600 or now - iat > 600
         ):
             raise OIDCVerificationError("jwt_signature_or_claims")

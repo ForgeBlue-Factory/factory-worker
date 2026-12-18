@@ -401,6 +401,55 @@ class GitHubOIDCVerifierTests(unittest.TestCase):
             self.verifier.verify(self.token())
         self.assertEqual(caught.exception.stage, "jwks_exponent")
 
+    def test_iat_after_exp_is_rejected(self) -> None:
+        token = self.token(
+            payload=claims({"iat": NOW + 50, "nbf": NOW, "exp": NOW + 40})
+        )
+        with self.assertRaises(OIDCVerificationError) as caught:
+            self.verifier.verify(token)
+        self.assertEqual(caught.exception.stage, "jwt_signature_or_claims")
+
+    def test_jwks_rejects_private_rsa_parameters(self) -> None:
+        for parameter in ("d", "p", "q", "dp", "dq", "qi", "oth"):
+            with self.subTest(parameter=parameter):
+                invalid_jwk = dict(self.jwk_one)
+                invalid_jwk[parameter] = b64url(b"synthetic-private-value")
+                self.jwks.set_keys(invalid_jwk)
+                with self.assertRaises(OIDCVerificationError) as caught:
+                    self.verifier.verify(self.token())
+                self.assertEqual(caught.exception.stage, "jwks_private_parameters")
+
+    def test_jwks_rejects_non_verify_or_ambiguous_key_ops(self) -> None:
+        for operations in ([], ["verify", "sign"], ["verify", "verify"], ["verify", 7], "verify"):
+            with self.subTest(operations=operations):
+                invalid_jwk = dict(self.jwk_one)
+                invalid_jwk["key_ops"] = operations
+                self.jwks.set_keys(invalid_jwk)
+                with self.assertRaises(OIDCVerificationError) as caught:
+                    self.verifier.verify(self.token())
+                self.assertEqual(caught.exception.stage, "jwks_key_operations")
+
+    def test_jwks_accepts_omitted_optional_key_ops(self) -> None:
+        public_jwk = dict(self.jwk_one)
+        public_jwk.pop("key_ops")
+        self.jwks.set_keys(public_jwk)
+        self.assertEqual(self.verifier.verify(self.token())["repository_id"], "1501405810")
+
+    def test_jwks_rejects_leading_zero_in_base64url_uint(self) -> None:
+        for field, stage in (
+            ("n", "jwks_modulus_encoding"),
+            ("e", "jwks_exponent_encoding"),
+        ):
+            with self.subTest(field=field):
+                invalid_jwk = dict(self.jwk_one)
+                encoded = invalid_jwk[field]
+                raw = base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4))
+                invalid_jwk[field] = b64url(b"\\x00" + raw)
+                self.jwks.set_keys(invalid_jwk)
+                with self.assertRaises(OIDCVerificationError) as caught:
+                    self.verifier.verify(self.token())
+                self.assertEqual(caught.exception.stage, stage)
+
     def test_numeric_date_overflow_is_rejected(self) -> None:
         token = self.token(payload=claims({"iat": 10**1000}))
         with self.assertRaises(OIDCVerificationError) as caught:
