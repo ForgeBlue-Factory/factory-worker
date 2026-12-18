@@ -76,20 +76,15 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
 
-      - name: Set up locked uv and Python
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: "0.13.17"
-          python-version: "3.14"
-          enable-cache: false
-
-      - name: Check dependency lockfile and install exact dependencies
+      # Use runner-provided runtimes only. No package install or build hook
+      # may execute in a job that can request the GitHub OIDC token.
+      - name: Confirm dependency-free verification runtime
         run: |
-          uv lock --check
-          uv sync --frozen --python 3.14
+          python3 --version
+          openssl version
 
       - name: Request and verify Worker OIDC identity
         env:
           PYTHONDONTWRITEBYTECODE: "1"
           PYTHONUNBUFFERED: "1"
-        run: uv run --frozen --python 3.14 python scripts/oidc_probe.py
+        run: python3 scripts/oidc_probe.py
