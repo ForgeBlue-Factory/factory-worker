@@ -206,10 +206,15 @@ class GitHubOIDCVerifierTests(unittest.TestCase):
 
     def test_signing_input_is_sent_via_stdin_and_never_written_to_disk(self) -> None:
         signing_input = b"synthetic.jwt-signing-input"
-        signature = b"synthetic-signature-bytes"
+        signature = self.key_one.sign(
+            signing_input,
+            padding.PKCS1v15(),
+            hashes.SHA256(),
+        )
         observed: dict[str, Any] = {}
+        real_run = subprocess.run
 
-        def fake_run(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        def inspect_then_run(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
             key_path = Path(command[command.index("-verify") + 1])
             observed["command"] = command
             observed["input"] = kwargs.get("input")
@@ -218,10 +223,11 @@ class GitHubOIDCVerifierTests(unittest.TestCase):
                 path.name: path.read_bytes()
                 for path in key_path.parent.iterdir()
             }
-            return subprocess.CompletedProcess(command, 0)
+            return real_run(command, **kwargs)
 
-        with mock.patch("oidc_verifier.subprocess.run", side_effect=fake_run):
+        with mock.patch.object(oidc_verifier.subprocess, "run", side_effect=inspect_then_run) as run_mock:
             self.verifier._verify_rs256(signing_input, signature, self.jwk_one)
+            run_mock.assert_called_once()
 
         self.assertEqual(observed["input"], signing_input)
         self.assertFalse(observed["explicit_stdin"])
