@@ -1,6 +1,16 @@
 name: Worker Vault OIDC Identity Smoke Test
 
 on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - .github/workflows/vault-archive.yml
+      - scripts/oidc_probe.py
+      - scripts/oidc_verifier.py
+      - tests/test_oidc_probe.py
+      - tests/test_github_oidc_verifier.py
+      - requirements-oidc.txt
   push:
     branches:
       - main
@@ -16,8 +26,41 @@ on:
 permissions: {}
 
 jobs:
+  offline-security-tests:
+    name: Offline OIDC security tests
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout Worker source
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Set up locked uv and Python
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.17"
+          python-version: "3.14"
+          enable-cache: false
+
+      - name: Install pinned verifier dependencies
+        run: |
+          uv venv --python 3.14 .venv
+          uv pip install --python .venv/bin/python --requirement requirements-oidc.txt
+
+      - name: Run offline OIDC security tests
+        run: .venv/bin/python -m unittest discover -s tests -v
+
+      - name: Compile Python sources
+        run: .venv/bin/python -m compileall -q scripts tests
+
   verify-worker-oidc:
     name: Verify Worker OIDC identity without archive access
+    needs: offline-security-tests
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -42,9 +85,6 @@ jobs:
         run: |
           uv venv --python 3.14 .venv
           uv pip install --python .venv/bin/python --requirement requirements-oidc.txt
-
-      - name: Run offline OIDC security tests
-        run: .venv/bin/python -m unittest discover -s tests -v
 
       - name: Request and verify Worker OIDC identity
         env:
