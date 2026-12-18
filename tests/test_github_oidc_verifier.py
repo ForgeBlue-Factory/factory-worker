@@ -237,9 +237,13 @@ class GitHubOIDCVerifierTests(unittest.TestCase):
     def test_altered_signature_is_rejected(self) -> None:
         token = self.token()
         head, body, signature = token.split(".")
-        replacement = "A" if signature[-1] != "A" else "B"
+        raw_signature = bytearray(
+            base64.urlsafe_b64decode(signature + "=" * (-len(signature) % 4))
+        )
+        raw_signature[0] ^= 0x01
+        altered_signature = b64url(bytes(raw_signature))
         with self.assertRaises(OIDCVerificationError) as caught:
-            self.verifier.verify(f"{head}.{body}.{signature[:-1]}{replacement}")
+            self.verifier.verify(f"{head}.{body}.{altered_signature}")
         self.assertEqual(caught.exception.stage, "jwt_signature_or_claims")
 
     def test_token_signed_by_wrong_key_is_rejected(self) -> None:

@@ -358,7 +358,7 @@ class OIDCProbeTests(unittest.TestCase):
         serialized = json.dumps(summary, sort_keys=True)
         self.assertNotIn(bearer, serialized)
 
-    def test_recognizes_exact_legacy_default_subject(self) -> None:
+    def test_rejects_legacy_default_subject(self) -> None:
         claims = valid_claims()
         claims["sub"] = "repo:ForgeBlue-Factory/factory-worker:ref:refs/heads/main"
         with self.assertRaisesRegex(OIDCProbeError, "sub"):
