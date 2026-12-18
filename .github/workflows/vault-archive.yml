@@ -10,7 +10,8 @@ on:
       - scripts/oidc_verifier.py
       - tests/test_oidc_probe.py
       - tests/test_github_oidc_verifier.py
-      - requirements-oidc.txt
+      - pyproject.toml
+      - uv.lock
   push:
     branches:
       - main
@@ -21,7 +22,8 @@ on:
       - scripts/oidc_verifier.py
       - tests/test_oidc_probe.py
       - tests/test_github_oidc_verifier.py
-      - requirements-oidc.txt
+      - pyproject.toml
+      - uv.lock
   workflow_dispatch:
 
 permissions: {}
@@ -47,16 +49,16 @@ jobs:
           python-version: "3.14"
           enable-cache: false
 
-      - name: Install pinned verifier dependencies
+      - name: Check dependency lockfile and install exact dependencies
         run: |
-          uv venv --python 3.14 .venv
-          uv pip install --python .venv/bin/python --requirement requirements-oidc.txt
+          uv lock --check
+          uv sync --frozen --python 3.14
 
       - name: Run offline OIDC security tests
-        run: .venv/bin/python -m unittest discover -s tests -v
+        run: uv run --frozen --python 3.14 python -m unittest discover -s tests -v
 
       - name: Compile Python sources
-        run: .venv/bin/python -m compileall -q scripts tests
+        run: uv run --frozen --python 3.14 python -m compileall -q scripts tests
 
   verify-worker-oidc:
     name: Verify Worker OIDC identity without archive access
@@ -81,13 +83,13 @@ jobs:
           python-version: "3.14"
           enable-cache: false
 
-      - name: Install pinned verifier dependencies
+      - name: Check dependency lockfile and install exact dependencies
         run: |
-          uv venv --python 3.14 .venv
-          uv pip install --python .venv/bin/python --requirement requirements-oidc.txt
+          uv lock --check
+          uv sync --frozen --python 3.14
 
       - name: Request and verify Worker OIDC identity
         env:
           PYTHONDONTWRITEBYTECODE: "1"
           PYTHONUNBUFFERED: "1"
-        run: .venv/bin/python scripts/oidc_probe.py
+        run: uv run --frozen --python 3.14 python scripts/oidc_probe.py
