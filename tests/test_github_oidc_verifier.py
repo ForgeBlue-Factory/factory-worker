@@ -31,6 +31,7 @@ from oidc_verifier import (
     JWKS_FETCH_TIMEOUT_SECONDS,
     UNKNOWN_KID_COOLDOWN_SECONDS,
     MAX_JWKS_BYTES,
+    DEFAULT_OPENSSL_PATH,
     GitHubOIDCVerifier,
     OIDCVerificationError,
     fetch_json_no_redirect,
@@ -219,17 +220,21 @@ class GitHubOIDCVerifierTests(unittest.TestCase):
             observed["command"] = command
             observed["input"] = kwargs.get("input")
             observed["explicit_stdin"] = "stdin" in kwargs
+            observed["env"] = kwargs.get("env")
             observed["files"] = {
                 path.name: path.read_bytes()
                 for path in key_path.parent.iterdir()
             }
             return real_run(command, **kwargs)
 
-        with mock.patch.object(sys.modules["oidc_verifier"].subprocess, "run", side_effect=inspect_then_run) as run_mock:
-            self.verifier._verify_rs256(signing_input, signature, self.jwk_one)
-            run_mock.assert_called_once()
+        with mock.patch.dict("os.environ", {"PATH": "/tmp/attacker-bin"}):
+            with mock.patch.object(sys.modules["oidc_verifier"].subprocess, "run", side_effect=inspect_then_run) as run_mock:
+                self.verifier._verify_rs256(signing_input, signature, self.jwk_one)
+                run_mock.assert_called_once()
 
         self.assertEqual(observed["input"], signing_input)
+        self.assertEqual(observed["command"][0], DEFAULT_OPENSSL_PATH)
+        self.assertEqual(observed["env"], {"LC_ALL": "C"})
         self.assertFalse(observed["explicit_stdin"])
         self.assertEqual(
             set(observed["files"]),
@@ -240,6 +245,55 @@ class GitHubOIDCVerifierTests(unittest.TestCase):
         self.assertFalse(
             any("jwt-signing-input.bin" in argument for argument in observed["command"])
         )
+
+
+    def test_relative_openssl_path_is_rejected_at_configuration(self) -> None:
+        with self.assertRaisesRegex(ValueError, "absolute"):
+            GitHubOIDCVerifier(openssl_path="openssl")
+
+    def test_openssl_path_must_be_an_existing_executable(self) -> None:
+        verifier = GitHubOIDCVerifier(openssl_path="/opt/forgeblue/openssl")
+        signing_input = b"synthetic.jwt-signing-input"
+        signature = b"\x00" * 256
+        for is_file, executable in ((False, False), (True, False)):
+            with self.subTest(is_file=is_file, executable=executable):
+                with mock.patch.object(Path, "is_file", return_value=is_file):
+                    with mock.patch.object(
+                        sys.modules["oidc_verifier"].os,
+                        "access",
+                        return_value=executable,
+                    ):
+                        with mock.patch.object(
+                            sys.modules["oidc_verifier"].subprocess, "run"
+                        ) as run_mock:
+                            with self.assertRaises(OIDCVerificationError) as caught:
+                                verifier._verify_rs256(
+                                    signing_input, signature, self.jwk_one
+                                )
+                            self.assertEqual(
+                                caught.exception.stage, "openssl_unavailable"
+                            )
+                            run_mock.assert_not_called()
+
+    def test_explicit_absolute_openssl_path_is_used_without_path_lookup(self) -> None:
+        custom_path = "/opt/forgeblue/openssl"
+        verifier = GitHubOIDCVerifier(openssl_path=custom_path)
+        signing_input = b"synthetic.jwt-signing-input"
+        signature = b"\x00" * 256
+        completed = subprocess.CompletedProcess([custom_path], 0)
+        with mock.patch.object(Path, "is_file", return_value=True):
+            with mock.patch.object(
+                sys.modules["oidc_verifier"].os, "access", return_value=True
+            ):
+                with mock.patch.object(
+                    sys.modules["oidc_verifier"].subprocess,
+                    "run",
+                    return_value=completed,
+                ) as run_mock:
+                    verifier._verify_rs256(signing_input, signature, self.jwk_one)
+        command = run_mock.call_args.args[0]
+        self.assertEqual(command[0], custom_path)
+        self.assertEqual(run_mock.call_args.kwargs["env"], {"LC_ALL": "C"})
 
     def test_valid_rs256_token_returns_verified_claims(self) -> None:
         self.assertEqual(self.verifier.verify(self.token())["repository_id"], "1501405810")

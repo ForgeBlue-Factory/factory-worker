@@ -6,7 +6,6 @@ import json
 import math
 import os
 import re
-import shutil
 import subprocess
 import tempfile
 import threading
@@ -32,6 +31,7 @@ JWKS_CACHE_SECONDS = 300
 JWKS_FETCH_TIMEOUT_SECONDS = 3
 UNKNOWN_KID_COOLDOWN_SECONDS = 30
 OPENSSL_VERIFY_TIMEOUT_SECONDS = 5
+DEFAULT_OPENSSL_PATH = "/usr/bin/openssl"
 REQUIRED_CLAIMS = (
     "iss", "aud", "sub", "exp", "iat", "nbf", "jti",
     "repository", "repository_id", "repository_owner_id",
@@ -228,6 +228,15 @@ class GitHubOIDCVerifier:
     ) -> None:
         if issuer != EXPECTED_ISSUER or audience != EXPECTED_AUDIENCE:
             raise ValueError("OIDC trust configuration is fixed")
+        if openssl_path is None:
+            openssl_path = DEFAULT_OPENSSL_PATH
+        if (
+            not isinstance(openssl_path, str)
+            or not openssl_path
+            or not os.path.isabs(openssl_path)
+            or "\x00" in openssl_path
+        ):
+            raise ValueError("OpenSSL executable path must be absolute")
         self.issuer = EXPECTED_ISSUER
         self.audience = EXPECTED_AUDIENCE
         self._discovery_fetcher = discovery_fetcher or (
@@ -334,8 +343,8 @@ class GitHubOIDCVerifier:
         pem, modulus_bits = _rsa_jwk_to_pem(jwk)
         if len(signature) != (modulus_bits + 7) // 8:
             raise OIDCVerificationError("jwt_signature_or_claims")
-        openssl = self._openssl_path or shutil.which("openssl")
-        if not openssl:
+        openssl = self._openssl_path
+        if not Path(openssl).is_file() or not os.access(openssl, os.X_OK):
             raise OIDCVerificationError("openssl_unavailable")
         try:
             with tempfile.TemporaryDirectory(prefix="forgeblue-oidc-") as directory:
@@ -359,10 +368,7 @@ class GitHubOIDCVerifier:
                     stderr=subprocess.DEVNULL,
                     timeout=OPENSSL_VERIFY_TIMEOUT_SECONDS,
                     check=False,
-                    env={
-                        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
-                        "LC_ALL": "C",
-                    },
+                    env={"LC_ALL": "C"},
                 )
         except subprocess.TimeoutExpired:
             raise OIDCVerificationError("signature_verifier_timeout") from None

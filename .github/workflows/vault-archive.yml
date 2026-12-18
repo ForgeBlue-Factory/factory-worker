@@ -84,7 +84,8 @@ jobs:
       - name: Confirm dependency-free verification runtime
         run: |
           python3.12 --version
-          openssl version
+          test -f /usr/bin/openssl && test -x /usr/bin/openssl
+          /usr/bin/openssl version
 
       - name: Request and verify Worker OIDC identity
         env:
