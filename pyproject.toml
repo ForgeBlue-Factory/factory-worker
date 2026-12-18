@@ -1,5 +1,5 @@
 [project]
-name = "forgeblue-worker-vault-relay"
+name = "forgeblue-worker-oidc-smoke"
 version = "0.1.0"
 description = "GitHub Actions OIDC identity smoke probe for the public ForgeBlue Worker repository"
 requires-python = ">=3.14,<3.15"
