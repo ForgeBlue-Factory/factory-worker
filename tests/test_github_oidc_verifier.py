@@ -341,7 +341,7 @@ class GitHubOIDCVerifierTests(unittest.TestCase):
                 sys.executable,
                 "-S",
                 "-c",
-                f"import sys; sys.path.insert(0, {scripts_dir!r}); import oidc_verifier",
+                f"import sys; sys.path.insert(0, {scripts_dir!r}); import oidc_verifier, oidc_probe",
             ],
             check=True,
             capture_output=True,
@@ -357,7 +357,7 @@ class GitHubOIDCVerifierTests(unittest.TestCase):
 
     def test_jwks_rejects_even_rsa_exponent(self) -> None:
         invalid_jwk = dict(self.jwk_one)
-        invalid_jwk["e"] = b64url(b"\\x02")
+        invalid_jwk["e"] = b64url(bytes([2]))
         self.jwks.set_keys(invalid_jwk)
         with self.assertRaises(OIDCVerificationError) as caught:
             self.verifier.verify(self.token())
