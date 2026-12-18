@@ -355,6 +355,20 @@ class GitHubOIDCVerifierTests(unittest.TestCase):
         self.assertEqual(caught.exception.stage, "jwks_key_id")
         self.assertEqual(self.jwks.requests, 1)
 
+    def test_jwks_rejects_even_rsa_exponent(self) -> None:
+        invalid_jwk = dict(self.jwk_one)
+        invalid_jwk["e"] = b64url(b"\\x02")
+        self.jwks.set_keys(invalid_jwk)
+        with self.assertRaises(OIDCVerificationError) as caught:
+            self.verifier.verify(self.token())
+        self.assertEqual(caught.exception.stage, "jwks_exponent")
+
+    def test_numeric_date_overflow_is_rejected(self) -> None:
+        token = self.token(payload=claims({"iat": 10**1000}))
+        with self.assertRaises(OIDCVerificationError) as caught:
+            self.verifier.verify(token)
+        self.assertEqual(caught.exception.stage, "jwt_signature_or_claims")
+
     def test_jwks_cache_and_refresh_limits_are_explicit(self) -> None:
         self.verifier.verify(self.token())
         self.assertEqual(JWKS_FETCH_TIMEOUT_SECONDS, 3)
