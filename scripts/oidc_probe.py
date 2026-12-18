@@ -340,7 +340,7 @@ def validate_probe_claims(
     *,
     now: int | None = None,
 ) -> str:
-    """Check that the token belongs only to this private probe workflow."""
+    """Check that the token belongs only to the public Worker smoke workflow."""
     expected = {
         "iss": EXPECTED_ISSUER,
         "aud": EXPECTED_AUDIENCE,
