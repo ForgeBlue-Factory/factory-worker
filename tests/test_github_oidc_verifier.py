@@ -444,7 +444,7 @@ class GitHubOIDCVerifierTests(unittest.TestCase):
                 invalid_jwk = dict(self.jwk_one)
                 encoded = invalid_jwk[field]
                 raw = base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4))
-                invalid_jwk[field] = b64url(b"\\x00" + raw)
+                invalid_jwk[field] = b64url(bytes([0]) + raw)
                 self.jwks.set_keys(invalid_jwk)
                 with self.assertRaises(OIDCVerificationError) as caught:
                     self.verifier.verify(self.token())
