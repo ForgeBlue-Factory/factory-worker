@@ -131,7 +131,7 @@ def _rsa_jwk_to_pem(jwk: dict[str, Any]) -> tuple[str, int]:
     modulus = int.from_bytes(modulus_bytes, "big")
     exponent = int.from_bytes(exponent_bytes, "big")
     modulus_bits = modulus.bit_length()
-    if not 2048 <= modulus_bits <= 8192:
+    if not 2048 <= modulus_bits <= 8192 or modulus % 2 == 0:
         raise OIDCVerificationError("jwks_modulus_size")
     if exponent < 3 or exponent > 0xFFFFFFFF or exponent % 2 == 0:
         raise OIDCVerificationError("jwks_exponent")
@@ -416,7 +416,10 @@ class GitHubOIDCVerifier:
             value = payload.get(key)
             if isinstance(value, bool) or not isinstance(value, (int, float)):
                 raise OIDCVerificationError("jwt_signature_or_claims")
-            result = float(value)
+            try:
+                result = float(value)
+            except (OverflowError, ValueError):
+                raise OIDCVerificationError("jwt_signature_or_claims") from None
             if not math.isfinite(result):
                 raise OIDCVerificationError("jwt_signature_or_claims")
             return result
