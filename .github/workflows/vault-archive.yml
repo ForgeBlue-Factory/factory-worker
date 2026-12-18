@@ -60,6 +60,9 @@ jobs:
       - name: Compile Python sources
         run: uv run --frozen --python 3.14 python -m compileall -q scripts tests
 
+      - name: Verify dependency-free Python 3.12 runtime
+        run: python3.12 -S -c "import sys; sys.path.insert(0, 'scripts'); import oidc_verifier, oidc_probe"
+
   verify-worker-oidc:
     name: Verify Worker OIDC identity without archive access
     needs: offline-security-tests
@@ -80,11 +83,11 @@ jobs:
       # may execute in a job that can request the GitHub OIDC token.
       - name: Confirm dependency-free verification runtime
         run: |
-          python3 --version
+          python3.12 --version
           openssl version
 
       - name: Request and verify Worker OIDC identity
         env:
           PYTHONDONTWRITEBYTECODE: "1"
           PYTHONUNBUFFERED: "1"
-        run: python3 scripts/oidc_probe.py
+        run: python3.12 scripts/oidc_probe.py
