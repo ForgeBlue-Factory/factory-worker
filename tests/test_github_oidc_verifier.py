@@ -7,6 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 import base64
 import json
+import subprocess
 import threading
 import time
 import unittest
@@ -332,6 +333,27 @@ class GitHubOIDCVerifierTests(unittest.TestCase):
         with self.assertRaises(OIDCVerificationError):
             self.verifier.verify(self.token())
         self.assertEqual(self.jwks.requests, 0)
+
+    def test_verifier_imports_without_third_party_site_packages(self) -> None:
+        scripts_dir = str(Path(__file__).resolve().parents[1] / "scripts")
+        subprocess.run(
+            [
+                sys.executable,
+                "-S",
+                "-c",
+                f"import sys; sys.path.insert(0, {scripts_dir!r}); import oidc_verifier",
+            ],
+            check=True,
+            capture_output=True,
+            timeout=5,
+        )
+
+    def test_jwks_rejects_duplicate_key_ids(self) -> None:
+        self.jwks.set_keys(self.jwk_one, self.jwk_one)
+        with self.assertRaises(OIDCVerificationError) as caught:
+            self.verifier.verify(self.token())
+        self.assertEqual(caught.exception.stage, "jwks_key_id")
+        self.assertEqual(self.jwks.requests, 1)
 
     def test_jwks_cache_and_refresh_limits_are_explicit(self) -> None:
         self.verifier.verify(self.token())
