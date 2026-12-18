@@ -225,7 +225,7 @@ class GitHubOIDCVerifierTests(unittest.TestCase):
             }
             return real_run(command, **kwargs)
 
-        with mock.patch.object(oidc_verifier.subprocess, "run", side_effect=inspect_then_run) as run_mock:
+        with mock.patch.object(sys.modules["oidc_verifier"].subprocess, "run", side_effect=inspect_then_run) as run_mock:
             self.verifier._verify_rs256(signing_input, signature, self.jwk_one)
             run_mock.assert_called_once()
 
