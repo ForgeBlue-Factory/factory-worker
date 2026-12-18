@@ -375,10 +375,13 @@ class GitHubOIDCVerifier:
         if not encoded or len(encoded) > MAX_TOKEN_BYTES or token.count(".") != 2:
             raise OIDCVerificationError("token_format")
         parts = token.split(".")
-        if any(not part for part in parts):
+        if not parts[0] or not parts[2]:
             raise OIDCVerificationError("token_format")
         header_raw = _decode_base64url(parts[0], "compact_header")
-        header = _parse_json_object(header_raw, "compact_header")
+        try:
+            header = _parse_json_object(header_raw, "compact_header")
+        except OIDCVerificationError:
+            raise OIDCVerificationError("jose_header_fields") from None
         if set(header) - {"alg", "kid", "typ", "x5t"}:
             raise OIDCVerificationError("jose_header_fields")
         if header.get("alg") != "RS256":
